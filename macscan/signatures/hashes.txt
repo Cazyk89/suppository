@@ -1,0 +1,7 @@
+# macscan hash signatures: one "sha256  name" per line. '#' starts a comment.
+# Add your own here, or in ~/.macscan/hashes.txt, or pass --signatures FILE.
+# Good sources of macOS malware hashes: MalwareBazaar (tag "macos"/"dmg"),
+# objective-see.org/malware.html, and vendor threat reports.
+
+# EICAR standard antivirus test file (harmless; used to verify detection works)
+275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f  EICAR-Test-File
