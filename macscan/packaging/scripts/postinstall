@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs after the package is installed.
+chmod 755 /usr/local/bin/macscan /usr/local/lib/macscan/macscan.py /usr/local/lib/macscan/uninstall.sh
+# Remove compiled caches from any earlier version.
+rm -rf /usr/local/lib/macscan/__pycache__
+exit 0

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>macscan @VERSION@</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <domains enable_localSystem="true"/>
+    <os-version min="11.0"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="local.macscan"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="local.macscan" visible="false">
+        <pkg-ref id="local.macscan"/>
+    </choice>
+    <pkg-ref id="local.macscan" version="@VERSION@" onConclusion="none">macscan-component.pkg</pkg-ref>
+</installer-gui-script>

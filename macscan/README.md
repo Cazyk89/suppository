@@ -18,6 +18,18 @@ It adds to **XProtect**, the malware protection built into macOS, but doesn't re
 
 ## Install
 
+### Installer package (.pkg)
+
+1. Download `macscan-<version>.pkg`. It's on the repo's **Releases** page, or under **Actions → macscan installer → latest run → Artifacts** (that download is a ZIP; unzip it).
+2. Double-click the `.pkg`. The package isn't signed with an Apple Developer ID, so macOS will refuse to open it the first time. Go to **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and then follow the installer.
+3. Open Terminal and run `macscan`.
+
+This installs the `macscan` command into `/usr/local/bin`. To remove it, run `sudo /usr/local/lib/macscan/uninstall.sh`.
+
+To build the package yourself on a Mac, run `macscan/packaging/build-pkg.sh`. The output goes to `macscan/dist/`. If you have a "Developer ID Installer" certificate, set `SIGN_IDENTITY` to sign the package.
+
+### Run from the folder (no install)
+
 ```bash
 # Get the folder onto the Mac (git clone, or download the repo as a ZIP), then:
 cd macscan
@@ -28,14 +40,14 @@ xcode-select --install   # only if python3 isn't available yet
 ## Usage
 
 ```bash
-./macscan.py                       # quick scan of common locations + system audit
-./macscan.py scan ~/Downloads      # scan a specific folder
-./macscan.py scan --deep ~/        # every file in your home folder, not just risky types
-sudo ./macscan.py scan --full      # the whole disk (slow)
-./macscan.py scan --audit-only     # only the settings and persistence audit
-./macscan.py scan --clamav         # also run ClamAV
-./macscan.py scan --json report.json
-./macscan.py scan --min-severity medium   # hide low and info findings
+macscan                       # quick scan of common locations + system audit
+macscan scan ~/Downloads      # scan a specific folder
+macscan scan --deep ~/        # every file in your home folder, not just risky types
+sudo macscan scan --full      # the whole disk (slow)
+macscan scan --audit-only     # only the settings and persistence audit
+macscan scan --clamav         # also run ClamAV
+macscan scan --json report.json
+macscan scan --min-severity medium   # hide low and info findings
 ```
 
 The quick scan covers Downloads, Desktop, Documents, Application Support, `/Applications`, the LaunchAgent and LaunchDaemon folders, `/Users/Shared` and the temp folders.
@@ -49,11 +61,11 @@ The quick scan covers Downloads, Desktop, Documents, Application Support, `/Appl
 ### Quarantine
 
 ```bash
-./macscan.py scan --quarantine     # asks before moving high/critical file detections
-./macscan.py quarantine list
-./macscan.py quarantine restore <id>
-./macscan.py quarantine delete <id>
-./macscan.py quarantine add /path/to/file
+macscan scan --quarantine     # asks before moving high/critical file detections
+macscan quarantine list
+macscan quarantine restore <id>
+macscan quarantine delete <id>
+macscan quarantine add /path/to/file
 ```
 
 Quarantined files go to `~/.macscan/quarantine/<id>/`. They are made read-only and non-executable, and their original path, permissions and SHA-256 are saved so they can be restored.
@@ -66,7 +78,7 @@ The EICAR test file is a harmless string that antivirus programs agree to detect
 
 ```bash
 printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > /tmp/eicar.com
-./macscan.py scan /tmp/eicar.com    # should report CRITICAL (hash + heuristic)
+macscan scan /tmp/eicar.com    # should report CRITICAL (hash + heuristic)
 rm /tmp/eicar.com
 ```
 

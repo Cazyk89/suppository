@@ -1,0 +1,69 @@
+# Builds the macscan .pkg installer on macOS, installs it on the runner and
+# smoke-tests it. The .pkg is uploaded as a workflow artifact; pushing a tag
+# named macscan-v* also attaches it to a GitHub Release.
+name: macscan installer
+on:
+  push:
+    paths: ["macscan/**", ".github/workflows/macscan-pkg.yml"]
+    tags: ["macscan-v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pkg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: /usr/bin/python3 -m unittest discover -s macscan/tests -v
+
+      - name: Build .pkg
+        run: |
+          chmod +x macscan/packaging/*.sh macscan/packaging/scripts/*
+          macscan/packaging/build-pkg.sh
+
+      - name: Inspect package
+        run: |
+          pkgutil --check-signature macscan/dist/*.pkg || true
+          pkgutil --expand macscan/dist/*.pkg /tmp/expanded
+          pkgutil --payload-files /tmp/expanded/macscan-component.pkg
+
+      - name: Install and smoke test
+        run: |
+          sudo installer -pkg macscan/dist/*.pkg -target /
+          which macscan
+          macscan --version
+          printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > /tmp/eicar.com
+          set +e
+          macscan scan /tmp/eicar.com --no-audit --no-color | tee /tmp/eicar.txt
+          code=$?
+          set -e
+          [ "$code" -eq 2 ] && grep -q "EICAR-Test-File" /tmp/eicar.txt
+          echo "EICAR detected (exit $code)"
+
+      - name: System audit on a real Mac
+        run: |
+          set +e
+          macscan scan --audit-only --no-color --min-severity info --json /tmp/audit.json
+          code=$?
+          set -e
+          echo "audit exit code: $code"
+          [ "$code" -le 2 ]
+          /usr/bin/python3 -c "import json; r=json.load(open('/tmp/audit.json')); print(len(r['findings']), 'findings')"
+
+      - name: Uninstall
+        run: |
+          sudo /usr/local/lib/macscan/uninstall.sh
+          ! test -e /usr/local/bin/macscan
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macscan-pkg
+          path: macscan/dist/*.pkg
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/macscan-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" macscan/dist/*.pkg --title "$GITHUB_REF_NAME" --notes "macOS installer for macscan." --repo "$GITHUB_REPOSITORY"
