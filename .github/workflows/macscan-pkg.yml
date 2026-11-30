@@ -28,7 +28,7 @@ jobs:
         run: |
           pkgutil --check-signature macscan/dist/*.pkg || true
           pkgutil --expand macscan/dist/*.pkg /tmp/expanded
-          pkgutil --payload-files /tmp/expanded/macscan-component.pkg
+          lsbom -s /tmp/expanded/macscan-component.pkg/Bom
 
       - name: Install and smoke test
         run: |
@@ -37,10 +37,13 @@ jobs:
           macscan --version
           printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > /tmp/eicar.com
           set +e
-          macscan scan /tmp/eicar.com --no-audit --no-color | tee /tmp/eicar.txt
+          macscan scan /tmp/eicar.com --no-audit --no-color > /tmp/eicar.txt
           code=$?
+          cat /tmp/eicar.txt
           set -e
-          [ "$code" -eq 2 ] && grep -q "EICAR-Test-File" /tmp/eicar.txt
+          if [ "$code" -ne 2 ] || ! grep -q "EICAR-Test-File" /tmp/eicar.txt; then
+            echo "EICAR was not detected (exit $code)"; exit 1
+          fi
           echo "EICAR detected (exit $code)"
 
       - name: System audit on a real Mac
@@ -50,8 +53,8 @@ jobs:
           code=$?
           set -e
           echo "audit exit code: $code"
-          [ "$code" -le 2 ]
-          /usr/bin/python3 -c "import json; r=json.load(open('/tmp/audit.json')); print(len(r['findings']), 'findings')"
+          if [ "$code" -gt 2 ]; then echo "audit crashed"; exit 1; fi
+          /usr/bin/python3 -c "import json,sys; r=json.load(open('/tmp/audit.json')); e=[f for f in r['findings'] if f['rule']=='AUDIT_ERROR']; print(len(r['findings']), 'findings,', len(e), 'audit errors'); [print(f) for f in e]; sys.exit(1 if e else 0)"
 
       - name: Uninstall
         run: |

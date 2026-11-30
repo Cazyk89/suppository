@@ -252,7 +252,7 @@ def load_signatures(paths: Iterable[Path]) -> dict[str, str]:
     """Load 'sha256  name' lines. '#' starts a comment."""
     sigs: dict[str, str] = {}
     for p in paths:
-        if not p.exists():
+        if not _exists(p):
             continue
         for line in p.read_text(errors="replace").splitlines():
             line = line.split("#", 1)[0].strip()
@@ -286,6 +286,26 @@ def run(cmd: list[str], timeout: int = 30) -> tuple[int, str]:
         return 1, str(e)
 
 
+def _safe(fn, p) -> bool:
+    """Path checks raise PermissionError on protected paths in Python < 3.12."""
+    try:
+        return fn(p)
+    except OSError:
+        return False
+
+
+def _exists(p) -> bool:
+    return _safe(lambda x: Path(x).exists(), p)
+
+
+def _is_dir(p) -> bool:
+    return _safe(lambda x: Path(x).is_dir(), p)
+
+
+def _is_file(p) -> bool:
+    return _safe(lambda x: Path(x).is_file(), p)
+
+
 def is_macos() -> bool:
     return sys.platform == "darwin"
 
@@ -312,7 +332,7 @@ def codesign_info(path: Path) -> tuple[bool, str]:
 def iter_files(roots: list[Path], deep: bool, follow_symlinks: bool = False) -> Iterator[Path]:
     for root in roots:
         root = root.expanduser()
-        if root.is_file():
+        if _is_file(root):
             yield root
             continue
         for dirpath, dirnames, filenames in os.walk(root, followlinks=follow_symlinks, onerror=lambda e: None):
@@ -430,7 +450,7 @@ def _program_of(plist: dict) -> str:
 
 def audit_launch_items(report: Report, sigs: dict[str, str]):
     for d in PERSISTENCE_DIRS:
-        if not d.is_dir():
+        if not _is_dir(d):
             continue
         try:
             entries = sorted(d.iterdir())
@@ -470,11 +490,11 @@ def audit_launch_items(report: Report, sigs: dict[str, str]):
 
             if prog:
                 target = Path(prog)
-                if not target.exists():
+                if not _exists(target):
                     reasons.append(f"target program is missing: {prog}")
                     sev = max(sev, "low", key=SEVERITY_ORDER.get)
                 else:
-                    if target.is_file():
+                    if _is_file(target):
                         scan_file(target, sigs, report)
                         if is_macos():
                             signed, info = codesign_info(target)
@@ -503,12 +523,12 @@ def audit_cron_and_hooks(report: Report):
         report.add(Finding("high", "persistence", "Login hook configured", "com.apple.loginwindow",
                            out.strip(), "LOGIN_HOOK"))
     for rc in ("/etc/rc.local", "/etc/launchd.conf"):
-        if Path(rc).exists():
+        if _exists(Path(rc)):
             report.add(Finding("medium", "persistence", f"{rc} exists (rarely legitimate)", rc,
                                "", "RC_FILE"))
     for shellrc in (".zshrc", ".zprofile", ".bash_profile", ".bashrc", ".zshenv", ".profile"):
         p = HOME / shellrc
-        if p.is_file():
+        if _is_file(p):
             try:
                 data = p.read_bytes()[:MAX_CONTENT_BYTES]
             except OSError:
@@ -532,7 +552,7 @@ def audit_security_settings(report: Report):
     if code != 127:
         checks.append(("FileVault disk encryption", "On" in out, out.strip(), "medium"))
     fw = "/usr/libexec/ApplicationFirewall/socketfilterfw"
-    if Path(fw).exists():
+    if _exists(Path(fw)):
         code, out = run([fw, "--getglobalstate"])
         checks.append(("Application firewall", "enabled" in out.lower() or "state = 1" in out.lower(),
                        out.strip(), "low"))
@@ -552,7 +572,7 @@ def audit_security_settings(report: Report):
     # XProtect version info
     for xp in (Path("/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Info.plist"),
                Path("/System/Library/CoreServices/XProtect.bundle/Contents/Info.plist")):
-        if xp.exists():
+        if _exists(xp):
             try:
                 with open(xp, "rb") as fh:
                     v = plistlib.load(fh).get("CFBundleShortVersionString", "?")
@@ -576,7 +596,7 @@ def audit_profiles_and_misc(report: Report):
                                "profiles", out.strip()[:800], "PROFILES"))
     for raw, name in KNOWN_BAD_PATHS:
         p = Path(os.path.expanduser(raw))
-        if p.exists():
+        if _exists(p):
             report.add(Finding("high", "known-bad-path", name, str(p), "", "KNOWN_PATH"))
 
     # Proxy settings hijacked by adware
@@ -589,7 +609,7 @@ def audit_profiles_and_misc(report: Report):
     for d in (Path("/tmp"), Path("/private/var/tmp"), Path("/Users/Shared"), HOME / "Library"):
         try:
             for p in d.iterdir():
-                if p.name.startswith(".") and p.is_file() and os.access(p, os.X_OK):
+                if p.name.startswith(".") and _is_file(p) and os.access(p, os.X_OK):
                     report.add(Finding("medium", "heuristic", "Hidden executable file in drop location",
                                        str(p), "", "HIDDEN_EXEC"))
         except OSError:
@@ -597,8 +617,15 @@ def audit_profiles_and_misc(report: Report):
 
     # Browser extensions (listed for review)
     chrome = HOME / "Library/Application Support/Google/Chrome"
-    for ext_dir in chrome.glob("*/Extensions/*"):
-        manifests = list(ext_dir.glob("*/manifest.json"))
+    try:
+        ext_dirs = list(chrome.glob("*/Extensions/*"))
+    except OSError:
+        ext_dirs = []
+    for ext_dir in ext_dirs:
+        try:
+            manifests = list(ext_dir.glob("*/manifest.json"))
+        except OSError:
+            continue
         if not manifests:
             continue
         try:
@@ -617,7 +644,7 @@ def audit_profiles_and_misc(report: Report):
 def audit_quarantine_history(report: Report):
     """Count recent downloads that originated from the internet (informational)."""
     db = HOME / "Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
-    if db.exists() and shutil.which("sqlite3"):
+    if _exists(db) and shutil.which("sqlite3"):
         code, out = run(["sqlite3", str(db),
                          "SELECT COUNT(*) FROM LSQuarantineEvent WHERE "
                          "LSQuarantineTimeStamp > (strftime('%s','now') - 978307200 - 30*86400);"])
@@ -627,11 +654,21 @@ def audit_quarantine_history(report: Report):
 
 
 def system_audit(report: Report, sigs: dict[str, str]):
-    audit_security_settings(report)
-    audit_launch_items(report, sigs)
-    audit_cron_and_hooks(report)
-    audit_profiles_and_misc(report)
-    audit_quarantine_history(report)
+    checks = [
+        ("security settings", lambda: audit_security_settings(report)),
+        ("launch items", lambda: audit_launch_items(report, sigs)),
+        ("cron and login hooks", lambda: audit_cron_and_hooks(report)),
+        ("profiles and known paths", lambda: audit_profiles_and_misc(report)),
+        ("download history", lambda: audit_quarantine_history(report)),
+    ]
+    # One failing check must not stop the rest of the audit.
+    for name, check in checks:
+        try:
+            check()
+        except Exception as e:  # noqa: BLE001
+            report.errors += 1
+            report.add(Finding("low", "audit-error", f"Could not complete check: {name}", "",
+                               f"{type(e).__name__}: {e}", "AUDIT_ERROR"))
 
 
 # --------------------------------------------------------------------------
@@ -791,7 +828,7 @@ def cmd_scan(args) -> int:
     elif args.paths:
         roots = args.paths
     else:
-        roots = [r for r in default_roots() if r.exists()]
+        roots = [r for r in default_roots() if _exists(r)]
 
     if not args.audit_only:
         print(f"Scanning {len(roots)} location(s) with {len(sigs)} hash signatures and "

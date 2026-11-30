@@ -108,5 +108,22 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(macscan.main(["scan", str(self.dir), "--no-audit", "--no-color"]), 0)
 
 
+class RobustnessTests(unittest.TestCase):
+    def test_permission_error_is_not_fatal(self):
+        # Python 3.9 (the macOS system python) raises on protected paths.
+        from unittest import mock
+        with mock.patch.object(Path, "exists", side_effect=PermissionError(13, "denied")):
+            self.assertFalse(macscan._exists("/var/root/.mitmproxy"))
+            r = macscan.Report(started="", host="", macos="")
+            macscan.audit_profiles_and_misc(r)  # must not raise
+
+    def test_failing_check_is_reported(self):
+        from unittest import mock
+        r = macscan.Report(started="", host="", macos="")
+        with mock.patch.object(macscan, "audit_cron_and_hooks", side_effect=RuntimeError("boom")):
+            macscan.system_audit(r, {})
+        self.assertTrue(any(f.rule == "AUDIT_ERROR" for f in r.findings))
+
+
 if __name__ == "__main__":
     unittest.main()
