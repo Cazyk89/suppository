@@ -4,6 +4,7 @@
 name: macscan installer
 on:
   push:
+    branches: ["**"]
     paths: ["macscan/**", ".github/workflows/macscan-pkg.yml"]
     tags: ["macscan-v*"]
   workflow_dispatch:
